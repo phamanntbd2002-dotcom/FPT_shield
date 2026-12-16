@@ -1,0 +1,173 @@
+// ============================================================
+//  FPT SHIELD – TRAM BAO SAT LO DIEM TRUONG
+//  San pham mau FAnRoC 2026-2027 – bang THCS (Tinkercad Circuits)
+//  Cam bien: do am dat (A0) + cam bien nghieng (D2)
+//  Bao hieu: 3 LED (xanh/vang/do), coi piezo, LCD 16x2 I2C
+//  Nut bam (D3): tat coi 30 giay
+// ============================================================
+
+#include <Adafruit_LiquidCrystal.h>
+
+Adafruit_LiquidCrystal lcd(0);   // LCD 16x2 (I2C) cua Tinkercad, dia chi mac dinh
+
+// ----- Chan noi -----
+const int PIN_DO_AM   = A0;  // tin hieu cam bien do am dat
+const int PIN_NGHIENG = 2;   // cam bien nghieng (chan con lai noi GND)
+const int PIN_NUT     = 3;   // nut tat coi (chan con lai noi GND)
+const int PIN_COI     = 6;   // coi piezo
+const int LED_XANH    = 9;
+const int LED_VANG    = 10;
+const int LED_DO      = 11;
+
+// ----- Nguong canh bao (% do am dat) -----
+const int NGUONG_CHU_Y     = 60;
+const int NGUONG_NGUY_HIEM = 80;
+const int DO_AM_TOI_DA     = 876;  // gia tri analog lon nhat doc duoc trong Tinkercad (hieu chinh bang Serial Monitor)
+
+// ----- Chong bao nham -----
+const int SO_LAN_DO       = 10;    // lay trung binh 10 lan do
+const int SO_LAN_XAC_NHAN = 3;     // muc moi phai lap lai 3 lan do lien tiep moi duoc doi
+const unsigned long CHU_KY_DO        = 500;    // do moi 0,5 giay
+const unsigned long THOI_GIAN_TAT_COI = 30000; // tat coi 30 giay
+
+// ----- Cac muc canh bao -----
+const int AN_TOAN   = 0;
+const int CHU_Y     = 1;
+const int NGUY_HIEM = 2;
+const int SO_TAN    = 3;
+
+int  mucHienTai = AN_TOAN;   // muc dang bao
+int  mucCho     = AN_TOAN;   // muc moi dang cho xac nhan
+int  demXacNhan = 0;
+bool coiDangTat = false;
+unsigned long thoiDiemTatCoi = 0;
+unsigned long lanDoTruoc     = 0;
+int  doAm    = 0;
+bool nghieng = false;
+
+// Doc do am: do 10 lan, lay trung binh, doi ra %
+int docDoAm() {
+  long tong = 0;
+  for (int i = 0; i < SO_LAN_DO; i++) {
+    tong += analogRead(PIN_DO_AM);
+    delay(5);
+  }
+  int trungBinh = tong / SO_LAN_DO;
+  int phanTram = map(trungBinh, 0, DO_AM_TOI_DA, 0, 100);
+  return constrain(phanTram, 0, 100);
+}
+
+// Cam bien nghieng: dung thang -> tiep diem dong -> LOW; bi nghieng -> HIGH
+bool docNghieng() {
+  return digitalRead(PIN_NGHIENG) == HIGH;
+}
+
+// Ket hop 2 cam bien de ra muc canh bao
+int xacDinhMuc(int phanTramAm, bool biNghieng) {
+  if (phanTramAm >= NGUONG_NGUY_HIEM && biNghieng) return SO_TAN;     // dat bao hoa nuoc VA dang dich chuyen
+  if (phanTramAm >= NGUONG_NGUY_HIEM)              return NGUY_HIEM;
+  if (phanTramAm >= NGUONG_CHU_Y || biNghieng)     return CHU_Y;      // dat am, hoac cot bi nghieng khi dat kho
+  return AN_TOAN;
+}
+
+// Chong bao nham: chi doi muc khi muc moi lap lai du SO_LAN_XAC_NHAN lan
+void capNhatMuc(int mucMoi) {
+  if (mucMoi == mucHienTai) { demXacNhan = 0; mucCho = mucHienTai; return; }
+  if (mucMoi != mucCho) { mucCho = mucMoi; demXacNhan = 1; }
+  else demXacNhan++;
+  if (demXacNhan >= SO_LAN_XAC_NHAN) {
+    if (mucMoi > mucHienTai) coiDangTat = false;   // nguy hiem tang len: bat lai coi ngay
+    mucHienTai = mucMoi;
+    demXacNhan = 0;
+  }
+}
+
+// Nut bam: nhan de tat coi 30 giay (den van sang)
+void kiemTraNut(unsigned long bayGio) {
+  if (digitalRead(PIN_NUT) == LOW) {
+    coiDangTat = true;
+    thoiDiemTatCoi = bayGio;
+  }
+  if (coiDangTat && bayGio - thoiDiemTatCoi > THOI_GIAN_TAT_COI) coiDangTat = false;
+}
+
+// LCD: dong 1 = so do, dong 2 = muc canh bao
+void hienThi() {
+  lcd.setCursor(0, 0);
+  lcd.print("Am:");
+  lcd.print(doAm);
+  lcd.print("% ");
+  lcd.print(nghieng ? "NGHIENG " : "On dinh ");
+  lcd.print("   ");
+  lcd.setCursor(0, 1);
+  if (mucHienTai == AN_TOAN)   lcd.print("AN TOAN         ");
+  if (mucHienTai == CHU_Y)     lcd.print("CHU Y-THEO DOI  ");
+  if (mucHienTai == NGUY_HIEM) lcd.print("NGUY HIEM!      ");
+  if (mucHienTai == SO_TAN)    lcd.print("SO TAN NGAY!    ");
+}
+
+// Serial Monitor: ghi so lieu de kiem thu
+void ghiSerial() {
+  Serial.print("Do am (%): ");
+  Serial.print(doAm);
+  Serial.print(" | Nghieng: ");
+  Serial.print(nghieng ? "CO" : "KHONG");
+  Serial.print(" | Muc: ");
+  Serial.print(mucHienTai);
+  Serial.println(coiDangTat ? " | Coi: TAT TAM" : "");
+}
+
+// Den va coi theo tung muc
+void baoHieu(unsigned long bayGio) {
+  bool nhay = (bayGio / 250) % 2;              // nhap nhay 2 lan/giay
+  digitalWrite(LED_XANH, mucHienTai == AN_TOAN);
+  digitalWrite(LED_VANG, mucHienTai == CHU_Y);
+  if (mucHienTai == SO_TAN) digitalWrite(LED_DO, nhay);
+  else                      digitalWrite(LED_DO, mucHienTai == NGUY_HIEM);
+
+  if (coiDangTat || mucHienTai == AN_TOAN) { noTone(PIN_COI); return; }
+  if (mucHienTai == CHU_Y) {                   // tit ngan moi 2 giay
+    if (bayGio % 2000 < 150) tone(PIN_COI, 1000); else noTone(PIN_COI);
+  } else if (mucHienTai == NGUY_HIEM) {        // tit nhanh
+    if (nhay) tone(PIN_COI, 1500); else noTone(PIN_COI);
+  } else {                                     // SO TAN: hu lien tuc 2 tong
+    tone(PIN_COI, nhay ? 2000 : 1200);
+  }
+}
+
+void setup() {
+  pinMode(PIN_NGHIENG, INPUT_PULLUP);
+  pinMode(PIN_NUT, INPUT_PULLUP);
+  pinMode(PIN_COI, OUTPUT);
+  pinMode(LED_XANH, OUTPUT);
+  pinMode(LED_VANG, OUTPUT);
+  pinMode(LED_DO, OUTPUT);
+  Serial.begin(9600);
+
+  lcd.begin(16, 2);
+  lcd.setBacklight(1);
+  // Man hinh chao + tu kiem tra den, coi
+  lcd.setCursor(0, 0); lcd.print("  FPT SHIELD    ");
+  lcd.setCursor(0, 1); lcd.print("Bao Sat Lo v1.0 ");
+  Serial.println("FPT Shield - Tram Bao Sat Lo Diem Truong");
+  digitalWrite(LED_XANH, HIGH); delay(300);
+  digitalWrite(LED_VANG, HIGH); delay(300);
+  digitalWrite(LED_DO, HIGH);   tone(PIN_COI, 1500, 300); delay(600);
+  digitalWrite(LED_XANH, LOW); digitalWrite(LED_VANG, LOW); digitalWrite(LED_DO, LOW);
+  delay(1000);
+  lcd.clear();
+}
+
+void loop() {
+  unsigned long bayGio = millis();
+  kiemTraNut(bayGio);
+  if (bayGio - lanDoTruoc >= CHU_KY_DO) {
+    lanDoTruoc = bayGio;
+    doAm = docDoAm();
+    nghieng = docNghieng();
+    capNhatMuc(xacDinhMuc(doAm, nghieng));
+    hienThi();
+    ghiSerial();
+  }
+  baoHieu(bayGio);
+}
